@@ -11,6 +11,7 @@ from ia_detector.surrogate_ppl import SurrogatePPLDetector
 from ia_detector.vector_style import VectorStyleAnalyzer
 from ia_detector.llm_judge import LLMJudge
 from ia_detector.semantic_consistency import SemanticConsistencyAnalyzer
+from ia_detector.watermark import WatermarkDetector
 from ia_detector import config
 
 class EnsembleDetector:
@@ -44,6 +45,10 @@ class EnsembleDetector:
         print("Ensemble: Initializing Semantic Models (Lazy load)...")
         self.llm_judge = LLMJudge()
         self.semantic_analyzer = SemanticConsistencyAnalyzer()
+
+        # Watermark Detector (Lazy load)
+        print("Ensemble: Initializing Watermark Detector (Lazy load)...")
+        self.watermark_detector = WatermarkDetector()
 
     def _load_model(self, model_path):
         if os.path.exists(model_path):
@@ -132,6 +137,17 @@ class EnsembleDetector:
                 metrics['llm_judge_score'] = self.llm_judge.evaluate(text).get('score')
             except Exception as e:
                 print(f"Ensemble Semantic Error: {e}")
+
+        # 9. Watermark Detection
+        metrics['watermark_score'] = None
+        metrics['is_watermarked'] = False
+        try:
+            wm_res = self.watermark_detector.detect(text)
+            if wm_res:
+                metrics['watermark_score'] = wm_res.get('score')
+                metrics['is_watermarked'] = wm_res.get('is_watermarked')
+        except Exception as e:
+            print(f"Ensemble Watermark Error: {e}")
 
         # Final Scoring
         if self.model:
@@ -244,6 +260,14 @@ class EnsembleDetector:
         if j is not None:
             score += j * 4.0 # Very High Weight
             weight += 4.0
+
+        # Watermark: Deterministic override if watermarked
+        is_watermarked = metrics.get('is_watermarked')
+        if is_watermarked:
+            # If a watermark is detected, it is highly likely AI generated
+            # We assign a very high score and weight to heavily skew the final result
+            score += 100 * 10.0
+            weight += 10.0
 
         if weight == 0:
             return 50.0
